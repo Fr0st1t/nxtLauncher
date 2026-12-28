@@ -5,26 +5,20 @@
   <p><strong>A modern launcher built for simplicity and performance.</strong></p>
 
   <p>
-    <a href="https://github.com/OWNER/REPO/releases/latest">
-      <img src="https://img.shields.io/github/v/release/OWNER/REPO?style=for-the-badge&label=LATEST%20RELEASE&color=8b5cf6">
+    <a href="https://github.com/Fr0st1t/nxtLauncher/releases/latest">
+      <img src="https://img.shields.io/badge/RELEASE-1-8b5cf6?style=for-the-badge&logo=github">
     </a>
-    <a href="https://github.com/OWNER/REPO/stargazers">
-      <img src="https://img.shields.io/github/stars/OWNER/REPO?style=for-the-badge&color=24292f">
-    </a>
-    <a href="https://github.com/OWNER/REPO/blob/main/LICENSE">
-      <img src="https://img.shields.io/github/license/OWNER/REPO?style=for-the-badge&color=22c55e">
+    <a href="https://github.com/Fr0st1t/nxtLauncher/stargazers">
+      <img src="https://img.shields.io/github/stars/Fr0st1t/nxtLauncher?style=for-the-badge&color=24292f">
     </a>
   </p>
 
   <p>
-    <a href="https://github.com/OWNER/REPO/releases/latest">
-      <img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20VERSION-8b5cf6?style=for-the-badge&logo=github&logoColor=white">
+    <a href="https://github.com/Fr0st1t/nxtLauncher/releases/tag/1">
+      <img src="https://img.shields.io/badge/DOWNLOAD-NXT_LAUNCHER-8b5cf6?style=for-the-badge&logo=github&logoColor=white">
     </a>
     <a href="https://t.me/riskvne">
-  <img src="https://img.shields.io/badge/TELEGRAM-SUPPORT-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Support">
-    </a>
-    <a href="https://github.com/OWNER/REPO/discussions">
-      <img src="https://img.shields.io/badge/COMMUNITY-DISCUSSIONS-0A7EA4?style=for-the-badge">
+      <img src="https://img.shields.io/badge/TELEGRAM-SUPPORT-26A5E4?style=for-the-badge&logo=telegram&logoColor=white">
     </a>
   </p>
 

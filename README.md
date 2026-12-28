@@ -39,34 +39,22 @@
 - Customization options.
 - Regular updates and improvements.
 
-## 📥 Download
-
-\<div align="center">
-
-&#x20; \<a href="[https://github.com/OWNER/REPO/releases/latest](https://github.com/OWNER/REPO/releases/latest)">
-&#x20;   \<img src="[https://img.shields.io/badge/⬇\_DOWNLOAD_NXT_LAUNCHER-Get_latest_version-8b5cf6?style=for-the-badge](https://img.shields.io/badge/⬇_DOWNLOAD_NXT_LAUNCHER-Get_latest_version-8b5cf6?style=for-the-badge)">
-&#x20; \</a>
-
-\</div>
-
-Download the latest version from the Releases page.
-
 ## 🖥️ Screenshots
 
 \<!-- Add your screenshots here -->
 
 ## ⚙️ Installation
 
-1. Open the latest [Release](https://github.com/OWNER/REPO/releases/latest).
+1. Visit the [Releases page](https://github.com/Fr0st1t/nxtLauncher/releases).
 2. Download the latest version.
-3. Run the installer.
-4. Launch NXT Launcher.
+3. Install NXT Launcher.
+4. Launch the application.
 
-## 🐛 Bug Reports
+## 🐛 Support
 
-Found a bug or have a suggestion?
+Need help or found a bug?
 
-[Open an Issue](https://github.com/OWNER/REPO/issues).
+[![Telegram](https://img.shields.io/badge/TELEGRAM-@riskvne-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/riskvne)
 
 ## 📄 License
 

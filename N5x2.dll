@@ -1,0 +1,1136 @@
+#include <Windows.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <iomanip>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace nxt {
+namespace core {
+
+using u8 = std::uint8_t;
+using u16 = std::uint16_t;
+using u32 = std::uint32_t;
+using u64 = std::uint64_t;
+
+constexpr u32 kVersion = 0x00010000;
+constexpr std::size_t kMaxEntities = 128;
+constexpr std::size_t kMaxLogs = 512;
+
+enum class State { Off, Starting, Ready, Stopping, Failed };
+enum class Level { Debug, Info, Warning, Error };
+enum class Kind { Unknown, Player, Bot, Object, Vehicle };
+
+struct Vec2 {
+    float x = 0.f;
+    float y = 0.f;
+    Vec2 operator+(const Vec2& v) const { return {x + v.x, y + v.y}; }
+    Vec2 operator-(const Vec2& v) const { return {x - v.x, y - v.y}; }
+    Vec2 operator*(float s) const { return {x * s, y * s}; }
+    float Length() const { return std::sqrt(x * x + y * y); }
+};
+
+struct Vec3 {
+    float x = 0.f;
+    float y = 0.f;
+    float z = 0.f;
+    Vec3 operator+(const Vec3& v) const { return {x + v.x, y + v.y, z + v.z}; }
+    Vec3 operator-(const Vec3& v) const { return {x - v.x, y - v.y, z - v.z}; }
+    Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
+    float Length() const { return std::sqrt(x*x + y*y + z*z); }
+    float Distance(const Vec3& v) const { return (*this - v).Length(); }
+};
+
+struct Color {
+    float r = 1.f;
+    float g = 1.f;
+    float b = 1.f;
+    float a = 1.f;
+};
+
+struct Rect {
+    float x = 0.f;
+    float y = 0.f;
+    float w = 0.f;
+    float h = 0.f;
+};
+
+struct Transform {
+    Vec3 position{};
+    Vec3 rotation{};
+    Vec3 scale{1.f, 1.f, 1.f};
+};
+
+inline float Clamp(float v, float lo, float hi) {
+    return std::max(lo, std::min(v, hi));
+}
+
+inline float Lerp(float a, float b, float t) {
+    return a + (b - a) * Clamp(t, 0.f, 1.f);
+}
+
+inline u64 NowMs() {
+    return static_cast<u64>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()
+        ).count()
+    );
+}
+
+} // namespace core
+
+namespace util {
+
+using namespace core;
+
+class Random {
+    std::mt19937_64 engine_{std::random_device{}()};
+    std::mutex mutex_;
+public:
+    int Int(int lo, int hi) {
+        std::lock_guard<std::mutex> g(mutex_);
+        return std::uniform_int_distribution<int>(lo, hi)(engine_);
+    }
+    float Float(float lo, float hi) {
+        std::lock_guard<std::mutex> g(mutex_);
+        return std::uniform_real_distribution<float>(lo, hi)(engine_);
+    }
+    bool Chance(float p) { return Float(0.f, 100.f) < Clamp(p, 0.f, 100.f); }
+    std::string Id(std::size_t n = 5) {
+        static constexpr char alphabet[] =
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        std::string out;
+        out.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+            out.push_back(alphabet[Int(0, 61)]);
+        return out;
+    }
+};
+
+class Stopwatch {
+    std::chrono::steady_clock::time_point start_{std::chrono::steady_clock::now()};
+public:
+    void Reset() { start_ = std::chrono::steady_clock::now(); }
+    double Ms() const {
+        return std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start_
+        ).count();
+    }
+    double Seconds() const { return Ms() / 1000.0; }
+};
+
+class RateLimiter {
+    u64 last_ = 0;
+    u64 interval_ = 0;
+public:
+    explicit RateLimiter(u64 intervalMs = 1000) : interval_(intervalMs) {}
+    bool Ready() {
+        const u64 now = NowMs();
+        if (now - last_ < interval_) return false;
+        last_ = now;
+        return true;
+    }
+    void SetInterval(u64 ms) { interval_ = ms; }
+};
+
+inline std::string ToHex(u64 value) {
+    std::ostringstream s;
+    s << "0x" << std::hex << std::uppercase << value;
+    return s.str();
+}
+
+inline std::string ToString(float value, int precision = 2) {
+    std::ostringstream s;
+    s << std::fixed << std::setprecision(precision) << value;
+    return s.str();
+}
+
+} // namespace util
+
+namespace sys {
+
+using namespace core;
+
+struct LogEntry {
+    u64 time = 0;
+    Level level = Level::Info;
+    std::string tag;
+    std::string message;
+};
+
+class Logger {
+    mutable std::mutex mutex_;
+    std::deque<LogEntry> entries_;
+    std::atomic<bool> enabled_{true};
+public:
+    void SetEnabled(bool value) { enabled_ = value; }
+    void Write(Level level, const std::string& tag, const std::string& msg) {
+        if (!enabled_) return;
+        std::lock_guard<std::mutex> g(mutex_);
+        entries_.push_back({NowMs(), level, tag, msg});
+        while (entries_.size() > kMaxLogs) entries_.pop_front();
+    }
+    void Debug(const std::string& s) { Write(Level::Debug, "DBG", s); }
+    void Info(const std::string& s) { Write(Level::Info, "SYS", s); }
+    void Warn(const std::string& s) { Write(Level::Warning, "WRN", s); }
+    void Error(const std::string& s) { Write(Level::Error, "ERR", s); }
+    std::vector<LogEntry> Snapshot() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return {entries_.begin(), entries_.end()};
+    }
+    void Clear() {
+        std::lock_guard<std::mutex> g(mutex_);
+        entries_.clear();
+    }
+};
+
+class EventBus {
+public:
+    using Callback = std::function<void(const std::string&)>;
+private:
+    std::mutex mutex_;
+    std::unordered_map<std::string, std::vector<Callback>> slots_;
+public:
+    void Subscribe(const std::string& event, Callback cb) {
+        std::lock_guard<std::mutex> g(mutex_);
+        slots_[event].push_back(std::move(cb));
+    }
+    void Publish(const std::string& event, const std::string& data) {
+        std::vector<Callback> copy;
+        {
+            std::lock_guard<std::mutex> g(mutex_);
+            auto it = slots_.find(event);
+            if (it == slots_.end()) return;
+            copy = it->second;
+        }
+        for (auto& cb : copy) if (cb) cb(data);
+    }
+    void Clear() {
+        std::lock_guard<std::mutex> g(mutex_);
+        slots_.clear();
+    }
+};
+
+class TaskQueue {
+    std::mutex mutex_;
+    std::deque<std::function<void()>> tasks_;
+public:
+    void Push(std::function<void()> task) {
+        std::lock_guard<std::mutex> g(mutex_);
+        tasks_.push_back(std::move(task));
+    }
+    std::size_t Run(std::size_t limit = 32) {
+        std::size_t count = 0;
+        while (count < limit) {
+            std::function<void()> task;
+            {
+                std::lock_guard<std::mutex> g(mutex_);
+                if (tasks_.empty()) break;
+                task = std::move(tasks_.front());
+                tasks_.pop_front();
+            }
+            if (task) task();
+            ++count;
+        }
+        return count;
+    }
+    void Clear() {
+        std::lock_guard<std::mutex> g(mutex_);
+        tasks_.clear();
+    }
+};
+
+} // namespace sys
+
+namespace cfg {
+
+using namespace core;
+
+struct Aim {
+    bool enabled = false;
+    bool drawFov = true;
+    float fov = 90.f;
+    float smooth = 5.f;
+    float maxRange = 250.f;
+    int bone = 0;
+    Color color{0.2f, 0.7f, 1.f, 0.85f};
+};
+
+struct Esp {
+    bool enabled = false;
+    bool boxes = true;
+    bool names = true;
+    bool health = true;
+    bool distance = true;
+    bool snaplines = false;
+    float maxRange = 500.f;
+    Color friendly{0.2f, 1.f, 0.3f, 1.f};
+    Color other{1.f, 0.25f, 0.2f, 1.f};
+};
+
+struct Radar {
+    bool enabled = false;
+    bool names = true;
+    bool distance = true;
+    float size = 180.f;
+    float range = 300.f;
+    Vec2 position{25.f, 25.f};
+};
+
+struct Trigger {
+    bool enabled = false;
+    int delayMs = 50;
+    float probability = 100.f;
+    bool randomDelay = false;
+};
+
+struct Visual {
+    bool watermark = true;
+    bool fps = true;
+    bool clock = true;
+    bool status = true;
+    Color accent{0.1f, 0.65f, 1.f, 1.f};
+};
+
+struct Config {
+    Aim aim;
+    Esp esp;
+    Radar radar;
+    Trigger trigger;
+    Visual visual;
+    int menuKey = VK_INSERT;
+    bool debug = false;
+};
+
+class Manager {
+    mutable std::mutex mutex_;
+    Config value_;
+    u64 revision_ = 1;
+public:
+    Config Get() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return value_;
+    }
+    void Set(const Config& value) {
+        std::lock_guard<std::mutex> g(mutex_);
+        value_ = value;
+        ++revision_;
+    }
+    void Reset() {
+        std::lock_guard<std::mutex> g(mutex_);
+        value_ = Config{};
+        ++revision_;
+    }
+    u64 Revision() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return revision_;
+    }
+    void SetAimEnabled(bool v) {
+        std::lock_guard<std::mutex> g(mutex_);
+        value_.aim.enabled = v;
+        ++revision_;
+    }
+    void SetEspEnabled(bool v) {
+        std::lock_guard<std::mutex> g(mutex_);
+        value_.esp.enabled = v;
+        ++revision_;
+    }
+    void SetRadarEnabled(bool v) {
+        std::lock_guard<std::mutex> g(mutex_);
+        value_.radar.enabled = v;
+        ++revision_;
+    }
+};
+
+} // namespace cfg
+
+namespace demo {
+
+using namespace core;
+
+struct Bone {
+    int index = 0;
+    Vec3 point{};
+};
+
+struct Entity {
+    u32 id = 0;
+    Kind kind = Kind::Unknown;
+    std::string name;
+    Vec3 position{};
+    Vec3 velocity{};
+    float health = 100.f;
+    float armor = 0.f;
+    bool visible = false;
+    bool alive = true;
+    bool friendly = false;
+    std::vector<Bone> bones;
+};
+
+class EntityStore {
+    mutable std::mutex mutex_;
+    std::vector<Entity> entities_;
+public:
+    void Add(const Entity& e) {
+        std::lock_guard<std::mutex> g(mutex_);
+        if (entities_.size() < kMaxEntities) entities_.push_back(e);
+    }
+    void Replace(std::vector<Entity> list) {
+        std::lock_guard<std::mutex> g(mutex_);
+        if (list.size() > kMaxEntities) list.resize(kMaxEntities);
+        entities_ = std::move(list);
+    }
+    void Remove(u32 id) {
+        std::lock_guard<std::mutex> g(mutex_);
+        entities_.erase(std::remove_if(entities_.begin(), entities_.end(),
+            [id](const Entity& e) { return e.id == id; }), entities_.end());
+    }
+    void Clear() {
+        std::lock_guard<std::mutex> g(mutex_);
+        entities_.clear();
+    }
+    std::vector<Entity> Snapshot() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return entities_;
+    }
+    std::size_t Count() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return entities_.size();
+    }
+};
+
+class World {
+    util::Random random_;
+    EntityStore store_;
+    u32 nextId_ = 1;
+public:
+    void Generate(std::size_t count) {
+        std::vector<Entity> list;
+        count = std::min(count, kMaxEntities);
+        for (std::size_t i = 0; i < count; ++i) {
+            Entity e;
+            e.id = nextId_++;
+            e.kind = i % 7 == 0 ? Kind::Bot : Kind::Player;
+            e.name = "Demo_" + std::to_string(e.id);
+            e.position = {
+                random_.Float(-150.f, 150.f),
+                random_.Float(-150.f, 150.f),
+                random_.Float(0.f, 35.f)
+            };
+            e.velocity = {
+                random_.Float(-2.f, 2.f),
+                random_.Float(-2.f, 2.f),
+                random_.Float(-0.2f, 0.2f)
+            };
+            e.health = random_.Float(5.f, 100.f);
+            e.armor = random_.Float(0.f, 100.f);
+            e.visible = random_.Chance(65.f);
+            e.friendly = random_.Chance(20.f);
+            e.alive = e.health > 0.f;
+            for (int b = 0; b < 6; ++b) {
+                e.bones.push_back({b, e.position + Vec3{
+                    0.f, 0.f, static_cast<float>(b) * 0.25f
+                }});
+            }
+            list.push_back(std::move(e));
+        }
+        store_.Replace(std::move(list));
+    }
+    void Simulate(float dt) {
+        auto list = store_.Snapshot();
+        for (auto& e : list) {
+            e.position = e.position + e.velocity * dt;
+            if (std::abs(e.position.x) > 160.f) e.velocity.x *= -1.f;
+            if (std::abs(e.position.y) > 160.f) e.velocity.y *= -1.f;
+            e.position.x = Clamp(e.position.x, -160.f, 160.f);
+            e.position.y = Clamp(e.position.y, -160.f, 160.f);
+            for (auto& b : e.bones)
+                b.point = e.position + Vec3{0.f, 0.f, b.index * 0.25f};
+        }
+        store_.Replace(std::move(list));
+    }
+    EntityStore& Entities() { return store_; }
+    const EntityStore& Entities() const { return store_; }
+};
+
+} // namespace demo
+
+namespace feature {
+
+using namespace core;
+
+struct AimResult {
+    bool found = false;
+    u32 targetId = 0;
+    float distance = 0.f;
+    Vec3 direction{};
+};
+
+class AimSimulator {
+    cfg::Aim config_;
+    AimResult last_;
+public:
+    void Configure(const cfg::Aim& c) { config_ = c; }
+    AimResult Evaluate(const std::vector<demo::Entity>& entities,
+                       const Vec3& origin) {
+        last_ = {};
+        if (!config_.enabled) return last_;
+        float best = config_.maxRange;
+        for (const auto& e : entities) {
+            if (!e.alive || e.friendly) continue;
+            const float d = origin.Distance(e.position);
+            if (d < best) {
+                best = d;
+                last_.found = true;
+                last_.targetId = e.id;
+                last_.distance = d;
+                last_.direction = e.position - origin;
+            }
+        }
+        return last_;
+    }
+    const AimResult& Last() const { return last_; }
+};
+
+struct EspItem {
+    u32 id = 0;
+    std::string label;
+    float health = 0.f;
+    float distance = 0.f;
+    Color color{};
+    Rect box{};
+};
+
+class EspSimulator {
+    cfg::Esp config_;
+    std::vector<EspItem> items_;
+public:
+    void Configure(const cfg::Esp& c) { config_ = c; }
+    void Build(const std::vector<demo::Entity>& entities,
+               const Vec3& origin) {
+        items_.clear();
+        if (!config_.enabled) return;
+        for (const auto& e : entities) {
+            if (!e.alive) continue;
+            const float d = origin.Distance(e.position);
+            if (d > config_.maxRange) continue;
+            EspItem item;
+            item.id = e.id;
+            item.label = config_.names ? e.name : "Entity";
+            item.health = config_.health ? e.health : 0.f;
+            item.distance = config_.distance ? d : 0.f;
+            item.color = e.friendly ? config_.friendly : config_.other;
+            item.box = {e.position.x, e.position.y, 36.f, 72.f};
+            items_.push_back(std::move(item));
+        }
+    }
+    const std::vector<EspItem>& Items() const { return items_; }
+};
+
+struct RadarDot {
+    u32 id = 0;
+    Vec2 position{};
+    bool friendly = false;
+    std::string name;
+};
+
+class RadarSimulator {
+    cfg::Radar config_;
+    std::vector<RadarDot> dots_;
+public:
+    void Configure(const cfg::Radar& c) { config_ = c; }
+    void Build(const std::vector<demo::Entity>& entities,
+               const Vec3& origin) {
+        dots_.clear();
+        if (!config_.enabled) return;
+        const float half = config_.size * 0.5f;
+        for (const auto& e : entities) {
+            const Vec3 rel = e.position - origin;
+            const float d = rel.Length();
+            if (d > config_.range) continue;
+            RadarDot dot;
+            dot.id = e.id;
+            dot.position = {
+                config_.position.x + half + rel.x / config_.range * half,
+                config_.position.y + half + rel.y / config_.range * half
+            };
+            dot.friendly = e.friendly;
+            dot.name = config_.names ? e.name : "";
+            dots_.push_back(std::move(dot));
+        }
+    }
+    const std::vector<RadarDot>& Dots() const { return dots_; }
+};
+
+class TriggerSimulator {
+    cfg::Trigger config_;
+    util::Random random_;
+    u64 last_ = 0;
+    u32 simulatedEvents_ = 0;
+public:
+    void Configure(const cfg::Trigger& c) { config_ = c; }
+    bool Tick(bool demoCondition) {
+        if (!config_.enabled || !demoCondition) return false;
+        const u64 now = NowMs();
+        int delay = config_.delayMs;
+        if (now - last_ < static_cast<u64>(std::max(0, delay)))
+            return false;
+        last_ = now;
+        if (!random_.Chance(config_.probability)) return false;
+        ++simulatedEvents_;
+        return true;
+    }
+    u32 Count() const { return simulatedEvents_; }
+};
+
+} // namespace feature
+
+namespace ui {
+
+using namespace core;
+
+enum class WidgetType { Label, Button, Checkbox, Slider, Panel, Separator };
+
+struct Widget {
+    std::string id;
+    std::string title;
+    WidgetType type = WidgetType::Label;
+    Rect bounds{};
+    bool visible = true;
+    bool checked = false;
+    float value = 0.f;
+};
+
+class Menu {
+    bool open_ = false;
+    int tab_ = 0;
+    std::vector<Widget> widgets_;
+public:
+    void Toggle() { open_ = !open_; }
+    void Open() { open_ = true; }
+    void Close() { open_ = false; }
+    bool IsOpen() const { return open_; }
+    void SelectTab(int t) { tab_ = std::clamp(t, 0, 7); }
+    int Tab() const { return tab_; }
+    void Add(Widget w) { widgets_.push_back(std::move(w)); }
+    void Clear() { widgets_.clear(); }
+    const std::vector<Widget>& Widgets() const { return widgets_; }
+    Widget* Find(const std::string& id) {
+        auto it = std::find_if(widgets_.begin(), widgets_.end(),
+            [&](const Widget& w) { return w.id == id; });
+        return it == widgets_.end() ? nullptr : &(*it);
+    }
+    void SetChecked(const std::string& id, bool v) {
+        if (auto* w = Find(id)) w->checked = v;
+    }
+    void SetValue(const std::string& id, float v) {
+        if (auto* w = Find(id)) w->value = v;
+    }
+};
+
+class OverlayModel {
+    std::vector<std::string> lines_;
+    float fps_ = 0.f;
+public:
+    void SetFps(float f) { fps_ = f; }
+    float Fps() const { return fps_; }
+    void SetLines(std::vector<std::string> lines) {
+        lines_ = std::move(lines);
+    }
+    const std::vector<std::string>& Lines() const { return lines_; }
+};
+
+} // namespace ui
+
+namespace app {
+
+using namespace core;
+
+class Framework {
+    sys::Logger logger_;
+    sys::EventBus events_;
+    sys::TaskQueue tasks_;
+    util::Random random_;
+    util::Stopwatch frameTimer_;
+    cfg::Manager config_;
+    demo::World world_;
+    feature::AimSimulator aim_;
+    feature::EspSimulator esp_;
+    feature::RadarSimulator radar_;
+    feature::TriggerSimulator trigger_;
+    ui::Menu menu_;
+    ui::OverlayModel overlay_;
+    std::atomic<State> state_{State::Off};
+    u64 frames_ = 0;
+    float fps_ = 0.f;
+
+    void BuildMenu() {
+        menu_.Clear();
+        menu_.Add({random_.Id(), "NXT DEMO", ui::WidgetType::Label,
+                   {20.f, 15.f, 220.f, 25.f}, true});
+        menu_.Add({"aim1", "Aim simulation", ui::WidgetType::Checkbox,
+                   {20.f, 55.f, 220.f, 24.f}, true});
+        menu_.Add({"esp1", "ESP simulation", ui::WidgetType::Checkbox,
+                   {20.f, 85.f, 220.f, 24.f}, true});
+        menu_.Add({"rad1", "Radar simulation", ui::WidgetType::Checkbox,
+                   {20.f, 115.f, 220.f, 24.f}, true});
+        menu_.Add({"fov1", "Demo FOV", ui::WidgetType::Slider,
+                   {20.f, 155.f, 220.f, 24.f}, true, false, 90.f});
+        menu_.Add({"sep1", "", ui::WidgetType::Separator,
+                   {20.f, 190.f, 220.f, 2.f}, true});
+    }
+
+    void ApplyConfig() {
+        const auto c = config_.Get();
+        aim_.Configure(c.aim);
+        esp_.Configure(c.esp);
+        radar_.Configure(c.radar);
+        trigger_.Configure(c.trigger);
+    }
+
+public:
+    bool Start() {
+        State expected = State::Off;
+        if (!state_.compare_exchange_strong(expected, State::Starting))
+            return state_ == State::Ready;
+
+        logger_.Info("Framework startup");
+        world_.Generate(24);
+        BuildMenu();
+        ApplyConfig();
+        events_.Publish("startup", "ready");
+        state_ = State::Ready;
+        logger_.Info("Framework ready");
+        return true;
+    }
+
+    void Tick() {
+        if (state_ != State::Ready) return;
+
+        const float dt = static_cast<float>(frameTimer_.Seconds());
+        frameTimer_.Reset();
+
+        tasks_.Run();
+        world_.Simulate(std::min(dt, 0.1f));
+
+        const auto entities = world_.Entities().Snapshot();
+        const auto c = config_.Get();
+
+        aim_.Configure(c.aim);
+        esp_.Configure(c.esp);
+        radar_.Configure(c.radar);
+        trigger_.Configure(c.trigger);
+
+        const Vec3 origin{};
+        const auto result = aim_.Evaluate(entities, origin);
+        esp_.Build(entities, origin);
+        radar_.Build(entities, origin);
+
+        trigger_.Tick(result.found);
+
+        ++frames_;
+        fps_ = dt > 0.0001f ? 1.f / dt : 0.f;
+        overlay_.SetFps(fps_);
+
+        std::vector<std::string> lines;
+        lines.push_back("NXT DEMO FRAMEWORK");
+        lines.push_back("Entities: " + std::to_string(entities.size()));
+        lines.push_back("ESP items: " + std::to_string(esp_.Items().size()));
+        lines.push_back("Radar dots: " + std::to_string(radar_.Dots().size()));
+        lines.push_back("FPS: " + util::ToString(fps_, 1));
+        lines.push_back("Frame: " + std::to_string(frames_));
+        overlay_.SetLines(std::move(lines));
+    }
+
+    void Stop() {
+        State expected = State::Ready;
+        if (!state_.compare_exchange_strong(expected, State::Stopping))
+            return;
+
+        logger_.Info("Framework stopping");
+        tasks_.Clear();
+        events_.Publish("shutdown", "done");
+        world_.Entities().Clear();
+        menu_.Clear();
+        state_ = State::Off;
+        logger_.Info("Framework stopped");
+    }
+
+    State GetState() const { return state_.load(); }
+    std::size_t EntityCount() const { return world_.Entities().Count(); }
+    u64 Frames() const { return frames_; }
+    float Fps() const { return fps_; }
+
+    cfg::Manager& Config() { return config_; }
+    sys::Logger& Logs() { return logger_; }
+    sys::EventBus& Events() { return events_; }
+    sys::TaskQueue& Tasks() { return tasks_; }
+    ui::Menu& GetMenu() { return menu_; }
+    ui::OverlayModel& Overlay() { return overlay_; }
+    demo::World& GetWorld() { return world_; }
+};
+
+inline Framework& Instance() {
+    static Framework framework;
+    return framework;
+}
+
+} // namespace app
+} // namespace nxt
+
+extern "C" {
+
+__declspec(dllexport) const char* NXT_GetName() {
+    return "NXT_Demo_Framework";
+}
+
+__declspec(dllexport) unsigned int NXT_GetVersion() {
+    return nxt::core::kVersion;
+}
+
+__declspec(dllexport) bool NXT_Start() {
+    return nxt::app::Instance().Start();
+}
+
+__declspec(dllexport) void NXT_Tick() {
+    nxt::app::Instance().Tick();
+}
+
+__declspec(dllexport) void NXT_Stop() {
+    nxt::app::Instance().Stop();
+}
+
+__declspec(dllexport) int NXT_GetState() {
+    return static_cast<int>(nxt::app::Instance().GetState());
+}
+
+__declspec(dllexport) int NXT_GetEntityCount() {
+    return static_cast<int>(nxt::app::Instance().EntityCount());
+}
+
+__declspec(dllexport) unsigned long long NXT_GetFrameCount() {
+    return nxt::app::Instance().Frames();
+}
+
+__declspec(dllexport) float NXT_GetFps() {
+    return nxt::app::Instance().Fps();
+}
+
+__declspec(dllexport) void NXT_SetAimDemo(bool enabled) {
+    auto c = nxt::app::Instance().Config().Get();
+    c.aim.enabled = enabled;
+    nxt::app::Instance().Config().Set(c);
+}
+
+__declspec(dllexport) void NXT_SetEspDemo(bool enabled) {
+    auto c = nxt::app::Instance().Config().Get();
+    c.esp.enabled = enabled;
+    nxt::app::Instance().Config().Set(c);
+}
+
+__declspec(dllexport) void NXT_SetRadarDemo(bool enabled) {
+    auto c = nxt::app::Instance().Config().Get();
+    c.radar.enabled = enabled;
+    nxt::app::Instance().Config().Set(c);
+}
+
+__declspec(dllexport) void NXT_ResetConfig() {
+    nxt::app::Instance().Config().Reset();
+}
+
+} // extern "C"
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH)
+        DisableThreadLibraryCalls(module);
+    return TRUE;
+}
+
+
+// -----------------------------------------------------------------------------
+// Additional local-only helpers and reference implementations.
+// These are deliberately independent from any external process or game runtime.
+// -----------------------------------------------------------------------------
+
+namespace nxt {
+namespace extra {
+
+using namespace core;
+
+struct PairF {
+    float first = 0.f;
+    float second = 0.f;
+};
+
+struct RangeF {
+    float minimum = 0.f;
+    float maximum = 1.f;
+    float Normalize(float value) const {
+        if (maximum <= minimum) return 0.f;
+        return Clamp((value - minimum) / (maximum - minimum), 0.f, 1.f);
+    }
+    float Denormalize(float value) const {
+        return minimum + Clamp(value, 0.f, 1.f) * (maximum - minimum);
+    }
+};
+
+class MovingAverage {
+    std::deque<float> values_;
+    std::size_t capacity_;
+    float sum_ = 0.f;
+public:
+    explicit MovingAverage(std::size_t capacity = 30)
+        : capacity_(std::max<std::size_t>(1, capacity)) {}
+    void Add(float value) {
+        values_.push_back(value);
+        sum_ += value;
+        while (values_.size() > capacity_) {
+            sum_ -= values_.front();
+            values_.pop_front();
+        }
+    }
+    float Value() const {
+        return values_.empty() ? 0.f : sum_ / values_.size();
+    }
+    void Clear() {
+        values_.clear();
+        sum_ = 0.f;
+    }
+    std::size_t Size() const { return values_.size(); }
+};
+
+class RingBuffer {
+    std::vector<float> data_;
+    std::size_t cursor_ = 0;
+    bool full_ = false;
+public:
+    explicit RingBuffer(std::size_t size = 64) : data_(std::max<std::size_t>(1, size)) {}
+    void Push(float value) {
+        data_[cursor_] = value;
+        cursor_ = (cursor_ + 1) % data_.size();
+        if (cursor_ == 0) full_ = true;
+    }
+    std::vector<float> Read() const {
+        std::vector<float> out;
+        if (!full_) {
+            out.assign(data_.begin(), data_.begin() + cursor_);
+            return out;
+        }
+        out.reserve(data_.size());
+        for (std::size_t i = 0; i < data_.size(); ++i)
+            out.push_back(data_[(cursor_ + i) % data_.size()]);
+        return out;
+    }
+    void Reset() {
+        std::fill(data_.begin(), data_.end(), 0.f);
+        cursor_ = 0;
+        full_ = false;
+    }
+};
+
+class StateMachine {
+    State state_ = State::Off;
+    std::map<State, std::vector<State>> transitions_;
+public:
+    StateMachine() {
+        transitions_[State::Off] = {State::Starting};
+        transitions_[State::Starting] = {State::Ready, State::Failed, State::Off};
+        transitions_[State::Ready] = {State::Stopping, State::Failed};
+        transitions_[State::Stopping] = {State::Off, State::Failed};
+        transitions_[State::Failed] = {State::Off, State::Starting};
+    }
+    bool Move(State next) {
+        const auto it = transitions_.find(state_);
+        if (it == transitions_.end()) return false;
+        const auto& allowed = it->second;
+        if (std::find(allowed.begin(), allowed.end(), next) == allowed.end())
+            return false;
+        state_ = next;
+        return true;
+    }
+    State Get() const { return state_; }
+    void Reset() { state_ = State::Off; }
+};
+
+class LocalBuffer {
+    std::vector<u8> bytes_;
+public:
+    explicit LocalBuffer(std::size_t size = 256) : bytes_(size, 0) {}
+    std::size_t Size() const { return bytes_.size(); }
+    bool Write(std::size_t offset, const void* src, std::size_t size) {
+        if (!src || offset > bytes_.size() || size > bytes_.size() - offset)
+            return false;
+        const auto* p = static_cast<const u8*>(src);
+        std::copy(p, p + size, bytes_.begin() + offset);
+        return true;
+    }
+    bool Read(std::size_t offset, void* dst, std::size_t size) const {
+        if (!dst || offset > bytes_.size() || size > bytes_.size() - offset)
+            return false;
+        auto* p = static_cast<u8*>(dst);
+        std::copy(bytes_.begin() + offset, bytes_.begin() + offset + size, p);
+        return true;
+    }
+    void Clear() { std::fill(bytes_.begin(), bytes_.end(), 0); }
+};
+
+class Profile {
+    std::string name_;
+    std::map<std::string, float> values_;
+public:
+    explicit Profile(std::string name = "default") : name_(std::move(name)) {}
+    const std::string& Name() const { return name_; }
+    void Set(const std::string& key, float value) { values_[key] = value; }
+    float Get(const std::string& key, float fallback = 0.f) const {
+        const auto it = values_.find(key);
+        return it == values_.end() ? fallback : it->second;
+    }
+    bool Has(const std::string& key) const {
+        return values_.find(key) != values_.end();
+    }
+    void Erase(const std::string& key) { values_.erase(key); }
+    void Clear() { values_.clear(); }
+    std::size_t Count() const { return values_.size(); }
+};
+
+class ProfileStore {
+    std::map<std::string, Profile> profiles_;
+    std::string active_ = "default";
+public:
+    ProfileStore() { profiles_.emplace("default", Profile("default")); }
+    bool Create(const std::string& name) {
+        if (name.empty() || profiles_.count(name)) return false;
+        profiles_.emplace(name, Profile(name));
+        return true;
+    }
+    bool Select(const std::string& name) {
+        if (!profiles_.count(name)) return false;
+        active_ = name;
+        return true;
+    }
+    Profile* Active() {
+        auto it = profiles_.find(active_);
+        return it == profiles_.end() ? nullptr : &it->second;
+    }
+    std::vector<std::string> Names() const {
+        std::vector<std::string> out;
+        for (const auto& p : profiles_) out.push_back(p.first);
+        return out;
+    }
+};
+
+class NotificationCenter {
+public:
+    struct Notice {
+        std::string title;
+        std::string body;
+        u64 expires = 0;
+    };
+private:
+    std::deque<Notice> notices_;
+    std::mutex mutex_;
+public:
+    void Push(std::string title, std::string body, u64 durationMs = 3000) {
+        std::lock_guard<std::mutex> g(mutex_);
+        notices_.push_back({std::move(title), std::move(body), NowMs() + durationMs});
+        while (notices_.size() > 32) notices_.pop_front();
+    }
+    std::vector<Notice> Active() {
+        std::lock_guard<std::mutex> g(mutex_);
+        const auto now = NowMs();
+        while (!notices_.empty() && notices_.front().expires <= now)
+            notices_.pop_front();
+        return {notices_.begin(), notices_.end()};
+    }
+    void Clear() {
+        std::lock_guard<std::mutex> g(mutex_);
+        notices_.clear();
+    }
+};
+
+class Statistics {
+    mutable std::mutex mutex_;
+    u64 ticks_ = 0;
+    u64 events_ = 0;
+    MovingAverage average_{60};
+public:
+    void OnTick(float ms) {
+        std::lock_guard<std::mutex> g(mutex_);
+        ++ticks_;
+        average_.Add(ms);
+    }
+    void OnEvent() {
+        std::lock_guard<std::mutex> g(mutex_);
+        ++events_;
+    }
+    u64 Ticks() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return ticks_;
+    }
+    u64 Events() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return events_;
+    }
+    float AverageMs() const {
+        std::lock_guard<std::mutex> g(mutex_);
+        return average_.Value();
+    }
+    void Reset() {
+        std::lock_guard<std::mutex> g(mutex_);
+        ticks_ = 0;
+        events_ = 0;
+        average_.Clear();
+    }
+};
+
+inline Vec3 Normalize(const Vec3& v) {
+    const float len = v.Length();
+    if (len <= 0.00001f) return {};
+    return {v.x / len, v.y / len, v.z / len};
+}
+
+inline float Dot(const Vec3& a, const Vec3& b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+inline Vec3 Cross(const Vec3& a, const Vec3& b) {
+    return {
+        a.y*b.z - a.z*b.y,
+        a.z*b.x - a.x*b.z,
+        a.x*b.y - a.y*b.x
+    };
+}
+
+inline float AngleBetween(const Vec3& a, const Vec3& b) {
+    const Vec3 na = Normalize(a);
+    const Vec3 nb = Normalize(b);
+    const float d = Clamp(Dot(na, nb), -1.f, 1.f);
+    return std::acos(d) * 57.2957795f;
+}
+
+inline Rect CenteredRect(Vec2 center, float width, float height) {
+    return {center.x - width * 0.5f, center.y - height * 0.5f, width, height};
+}
+
+inline bool Contains(const Rect& r, Vec2 p) {
+    return p.x >= r.x && p.y >= r.y &&
+           p.x <= r.x + r.w && p.y <= r.y + r.h;
+}
+
+} // namespace extra
+} // namespace nxt
+

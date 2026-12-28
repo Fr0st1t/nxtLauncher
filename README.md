@@ -41,7 +41,9 @@
 
 ## 🖥️ Screenshots
 
-\<!-- Add your screenshots here -->
+<p align="center">
+  <i>Screenshots coming soon...</i>
+</p>
 
 ## ⚙️ Installation
 

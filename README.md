@@ -20,8 +20,8 @@
     <a href="https://github.com/OWNER/REPO/releases/latest">
       <img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20VERSION-8b5cf6?style=for-the-badge&logo=github&logoColor=white">
     </a>
-    <a href="https://github.com/OWNER/REPO/issues">
-      <img src="https://img.shields.io/badge/SUPPORT-ISSUES-24292f?style=for-the-badge&logo=github">
+    <a href="https://t.me/riskvne">
+  <img src="https://img.shields.io/badge/TELEGRAM-SUPPORT-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Support">
     </a>
     <a href="https://github.com/OWNER/REPO/discussions">
       <img src="https://img.shields.io/badge/COMMUNITY-DISCUSSIONS-0A7EA4?style=for-the-badge">

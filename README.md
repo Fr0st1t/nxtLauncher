@@ -29,14 +29,14 @@
 
 ## ✨ About
 
-**NXT Launcher** is a modern desktop launcher designed to provide a clean, convenient and efficient user experience.
+**NXT Launcher** is a modern launcher for cheats for popular games, designed for convenient and efficient use.
 
 ## 🚀 Features
 
-- Modern and clean interface.
-- Easy-to-use launcher experience.
-- Fast and convenient navigation.
-- Customization options.
+- A modern and concise interface. 
+- An easy-to-use launcher. 
+- Fast and convenient injection. 
+- Customization options. 
 - Regular updates and improvements.
 
 ## 🖥️ Screenshots

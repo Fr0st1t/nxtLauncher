@@ -62,9 +62,16 @@ See the [LICENSE](LICENSE) file for details.
 
 ---
 
-\<div align="center">
+<div align="center">
 
-**NXT LAUNCHER**
+# NXT LAUNCHER
+
+**Made with ❤️ by Fr0st1t**
+
+[![Telegram](https://img.shields.io/badge/CONTACT-@riskvne-26A5E4?style=flat-square&logo=telegram)](https://t.me/riskvne)
+[![GitHub](https://img.shields.io/badge/GITHUB-Fr0st1t-181717?style=flat-square&logo=github)](https://github.com/Fr0st1t)
+
+</div>
 
 \<sub>Built with passion.\</sub>
 

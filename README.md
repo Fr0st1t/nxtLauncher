@@ -1,18 +1,35 @@
-&#x20;\<div align="center">
+<div align="center">
+  <img src="assets/nxtlauncher-mark.svg" width="130" alt="NXT Launcher Logo">
 
-&#x20; \<img src="assets/nxtlauncher-mark.svg" width="130" alt="NXT Launcher Logo">
+  <h1>NXT LAUNCHER</h1>
+  <p><strong>A modern launcher built for simplicity and performance.</strong></p>
 
-&#x20; \<h1>NXT LAUNCHER\</h1>
+  <p>
+    <a href="https://github.com/OWNER/REPO/releases/latest">
+      <img src="https://img.shields.io/github/v/release/OWNER/REPO?style=for-the-badge&label=LATEST%20RELEASE&color=8b5cf6">
+    </a>
+    <a href="https://github.com/OWNER/REPO/stargazers">
+      <img src="https://img.shields.io/github/stars/OWNER/REPO?style=for-the-badge&color=24292f">
+    </a>
+    <a href="https://github.com/OWNER/REPO/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/OWNER/REPO?style=for-the-badge&color=22c55e">
+    </a>
+  </p>
 
-&#x20; \<p>\<strong>A modern launcher built for simplicity and performance.\</strong>\</p>
+  <p>
+    <a href="https://github.com/OWNER/REPO/releases/latest">
+      <img src="https://img.shields.io/badge/DOWNLOAD-LATEST%20VERSION-8b5cf6?style=for-the-badge&logo=github&logoColor=white">
+    </a>
+    <a href="https://github.com/OWNER/REPO/issues">
+      <img src="https://img.shields.io/badge/SUPPORT-ISSUES-24292f?style=for-the-badge&logo=github">
+    </a>
+    <a href="https://github.com/OWNER/REPO/discussions">
+      <img src="https://img.shields.io/badge/COMMUNITY-DISCUSSIONS-0A7EA4?style=for-the-badge">
+    </a>
+  </p>
 
-&#x20; \<p>     \<a href="[https://github.com/OWNER/REPO/releases/latest](https://github.com/OWNER/REPO/releases/latest)">       \<img src="[https://img.shields.io/github/v/release/OWNER/REPO?style=for-the-badge&label=LATEST%20RELEASE&color=8b5cf6](https://img.shields.io/github/v/release/OWNER/REPO?style=for-the-badge\&label=LATEST%20RELEASE\&color=8b5cf6)">     \</a>     \<a href="[https://github.com/OWNER/REPO/stargazers](https://github.com/OWNER/REPO/stargazers)">       \<img src="[https://img.shields.io/github/stars/OWNER/REPO?style=for-the-badge&color=24292f](https://img.shields.io/github/stars/OWNER/REPO?style=for-the-badge\&color=24292f)">     \</a>     \<a href="[https://github.com/OWNER/REPO/blob/main/LICENSE](https://github.com/OWNER/REPO/blob/main/LICENSE)">       \<img src="[https://img.shields.io/github/license/OWNER/REPO?style=for-the-badge&color=22c55e](https://img.shields.io/github/license/OWNER/REPO?style=for-the-badge\&color=22c55e)">     \</a>   \</p>
-
-&#x20; \<p>     \<a href="[https://github.com/OWNER/REPO/releases/latest](https://github.com/OWNER/REPO/releases/latest)">       \<img src="[https://img.shields.io/badge/DOWNLOAD-LATEST%20VERSION-8b5cf6?style=for-the-badge&logo=github&logoColor=white](https://img.shields.io/badge/DOWNLOAD-LATEST%20VERSION-8b5cf6?style=for-the-badge\&logo=github\&logoColor=white)">     \</a>     \<a href="[https://github.com/OWNER/REPO/issues](https://github.com/OWNER/REPO/issues)">       \<img src="[https://img.shields.io/badge/SUPPORT-ISSUES-24292f?style=for-the-badge&logo=github](https://img.shields.io/badge/SUPPORT-ISSUES-24292f?style=for-the-badge\&logo=github)">     \</a>     \<a href="[https://github.com/OWNER/REPO/discussions](https://github.com/OWNER/REPO/discussions)">       \<img src="[https://img.shields.io/badge/COMMUNITY-DISCUSSIONS-0A7EA4?style=for-the-badge](https://img.shields.io/badge/COMMUNITY-DISCUSSIONS-0A7EA4?style=for-the-badge)">     \</a>   \</p>
-
-&#x20; \<p>\<strong>Windows • Modern UI • NXT Launcher\</strong>\</p>
-
-\</div>
+  <p><strong>Windows • Modern UI • NXT Launcher</strong></p>
+</div>
 
 ---
 
